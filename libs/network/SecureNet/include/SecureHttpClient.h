@@ -59,7 +59,7 @@ class SecureHttpClient {
   using AbortCallback = std::function<bool()>;
   // (bytes so far, total from Content-Length or 0 when unknown).
   // Return false to abort the transfer.
-  using ProgressCallback = std::function<bool(size_t downloaded, size_t total)>;
+  using ProgressCallback = std::function<bool(uint64_t downloaded, uint64_t total)>;
 
   SecureHttpClient() = default;
   ~SecureHttpClient() { end(); }
@@ -284,7 +284,8 @@ class SecureHttpClient {
                        [](unsigned char c) { return static_cast<char>(tolower(c)); });
         _responseHeaders.push_back(Header{name, value});
         if (name == "content-length") {
-          _contentLength = static_cast<size_t>(strtoul(value.c_str(), nullptr, 10));
+          // unsigned long is 32 bits on the ESP32, and a body can pass 4 GiB.
+          _contentLength = strtoull(value.c_str(), nullptr, 10);
           _haveContentLength = true;
         } else if (name == "transfer-encoding") {
           std::transform(value.begin(), value.end(), value.begin(),
@@ -352,7 +353,7 @@ class SecureHttpClient {
   bool callbackAborted() const { return _callbackAborted; }
   bool aborted() const { return _aborted; }
   bool hasContentLength() const { return _haveContentLength; }
-  size_t getContentLength() const { return _contentLength; }
+  uint64_t getContentLength() const { return _contentLength; }
 
   std::string getHeader(const std::string& headerName) const {
     std::string normalized = headerName;
@@ -687,13 +688,13 @@ class SecureHttpClient {
   }
 
   // Streams exactly `count` body bytes.
-  bool readFixed(Client& c, size_t count, const DataCallback& onData, const AbortCallback& shouldAbort = nullptr) {
+  bool readFixed(Client& c, uint64_t count, const DataCallback& onData, const AbortCallback& shouldAbort = nullptr) {
     uint8_t buf[READ_CHUNK];
-    size_t remaining = count;
+    uint64_t remaining = count;
     unsigned long deadline = millis() + _timeoutMs;
     while (remaining > 0) {
       if (isAborted(shouldAbort)) return false;
-      const size_t want = remaining < sizeof(buf) ? remaining : sizeof(buf);
+      const size_t want = remaining < sizeof(buf) ? static_cast<size_t>(remaining) : sizeof(buf);
       const int n = c.read(buf, want);
       if (n <= 0) {
         if (!c.connected() && c.available() == 0) return false;
@@ -776,7 +777,7 @@ class SecureHttpClient {
   std::vector<Header> _responseHeaders;
   uint16_t _port = 0;
   int _status = 0;
-  size_t _contentLength = 0;
+  uint64_t _contentLength = 0;
   const char* _rootCA = nullptr;
   std::string _userAgent = "FreeInk-ESP32";
   std::string _authUser;
@@ -785,7 +786,7 @@ class SecureHttpClient {
   int _followRedirects = 0;
   bool _allowRedirectDowngrade = false;
   ProgressCallback _progress;
-  size_t _downloaded = 0;
+  uint64_t _downloaded = 0;
   bool _reportProgress = false;
   bool _haveContentLength = false;
   bool _bodyComplete = false;

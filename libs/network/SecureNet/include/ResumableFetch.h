@@ -12,6 +12,7 @@
 
 #include <cctype>
 #include <charconv>
+#include <cstdint>
 #include <functional>
 #include <limits>
 #include <string>
@@ -22,10 +23,12 @@
 
 namespace freeink {
 
+// Sizes and offsets are uint64_t: size_t is 32 bits on the ESP32, and a file
+// on an exFAT card can pass 4 GiB.
 struct FetchOptions {
   // Bytes the sink already holds from an earlier transfer; the first request
   // asks for the rest.
-  size_t startOffset = 0;
+  uint64_t startOffset = 0;
   // Step followed https redirect targets down to http. For payloads that are
   // already content-encrypted, this skips a second TLS session and its record
   // buffer on low-heap boards; only the URL token loses transport security.
@@ -39,25 +42,25 @@ struct FetchSink {
   // Unset, or returning false, stops the transfer.
   std::function<bool()> rewind;
   // After each write: (bytes held, whole-resource size or 0 when unknown).
-  std::function<void(size_t bytes, size_t total)> progress;
+  std::function<void(uint64_t bytes, uint64_t total)> progress;
 };
 
 struct FetchResult {
   int status = 0;         // last HTTP status; -1 on a bad URL or transport failure
-  size_t bytes = 0;       // bytes the sink holds, including startOffset
-  size_t total = 0;       // whole-resource size when the server reported it, else 0
+  uint64_t bytes = 0;     // bytes the sink holds, including startOffset
+  uint64_t total = 0;     // whole-resource size when the server reported it, else 0
   bool complete = false;  // the full body arrived
   bool stopped = false;   // the sink stopped the transfer (write/rewind returned false)
   bool aborted = false;   // shouldAbort fired
 };
 
 // A resumable response must identify both its byte interval and resource size.
-inline bool parseFetchContentRange(std::string_view value, size_t& first, size_t& last, size_t& total) {
+inline bool parseFetchContentRange(std::string_view value, uint64_t& first, uint64_t& last, uint64_t& total) {
   while (!value.empty() && (value.back() == ' ' || value.back() == '\t')) value.remove_suffix(1);
   if (value.substr(0, 6) != "bytes ") return false;
   const char* cursor = value.data() + 6;
   const char* end = value.data() + value.size();
-  const auto number = [&](size_t& out, const char separator) {
+  const auto number = [&](uint64_t& out, const char separator) {
     const auto parsed = std::from_chars(cursor, end, out);
     if (parsed.ec != std::errc{}) return false;
     cursor = parsed.ptr;
@@ -98,18 +101,18 @@ inline FetchResult fetchResumable(const std::string& startUrl, const FetchOption
     // Bulk body: keep a full-record TLS buffer for the whole transfer.
     http.setReserveFullRecord(true);
     if (configure) configure(http, fetchOrigin(url) == startOrigin);
-    size_t attemptStart = result.bytes;
+    uint64_t attemptStart = result.bytes;
     const bool resuming = attemptStart > 0;
     if (resuming) http.addHeader("Range", "bytes=" + std::to_string(attemptStart) + "-");
 
     bool firstChunk = true;
     bool invalidResponse = false;
-    size_t responseEnd = 0;
+    uint64_t responseEnd = 0;
     const auto beginResponse = [&] {
       firstChunk = false;
       const int status = http.getStatus();
       if (status == 206) {
-        size_t first, last, total;
+        uint64_t first, last, total;
         if (!parseFetchContentRange(http.getHeader("content-range"), first, last, total) || first != attemptStart ||
             (result.total != 0 && result.total != total) ||
             (http.hasContentLength() && http.getContentLength() != last - first + 1)) {
@@ -135,7 +138,7 @@ inline FetchResult fetchResumable(const std::string& startUrl, const FetchOption
         [&](const uint8_t* data, size_t len) {
           const int status = http.getStatus();
           if (status < 200 || status >= 300) return true;  // error page or redirect body: drain
-          if ((firstChunk && !beginResponse()) || len > std::numeric_limits<size_t>::max() - result.bytes ||
+          if ((firstChunk && !beginResponse()) || len > std::numeric_limits<uint64_t>::max() - result.bytes ||
               (responseEnd != 0 && (result.bytes > responseEnd || len > responseEnd - result.bytes))) {
             invalidResponse = true;
             return false;

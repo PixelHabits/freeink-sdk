@@ -135,6 +135,25 @@ int main() {
   r = get("http://a/f", sink(), from4);
   assert(r.complete && r.bytes == 10 && r.total == 10 && body == "456789" && sentRange(0, "bytes=4-"));
 
+  // Past 4 GiB: a transfer continued near the end of a 4.5 GB file asks for,
+  // and accepts, the 64-bit range.
+  reset(
+      {"HTTP/1.1 206 Partial Content\r\nContent-Range: bytes 4499999990-4499999999/4500000000\r\n"
+       "Content-Length: 10\r\n\r\n0123456789"});
+  FetchOptions nearEnd;
+  nearEnd.startOffset = 4'499'999'990;
+  r = get("http://a/f", sink(), nearEnd);
+  assert(r.complete && r.bytes == 4'500'000'000 && r.total == 4'500'000'000 && body == "0123456789" &&
+         sentRange(0, "bytes=4499999990-"));
+
+  // A 4.5 GB body cut short keeps its whole size, and the resume checks
+  // the 64-bit Content-Range against it.
+  reset({"HTTP/1.1 200 OK\r\nContent-Length: 4500000000\r\n\r\n01234",
+         "HTTP/1.1 206 Partial Content\r\nContent-Range: bytes 5-4499999999/4500000000\r\n"
+         "Content-Length: 4499999995\r\n\r\n56789"});
+  r = get("http://a/f", sink());
+  assert(!r.complete && r.total == 4'500'000'000 && r.bytes == 10 && body == "0123456789" && sentRange(1, "bytes=5-"));
+
   // Redirects are followed, and redirectToHttp steps an https target down.
   reset({"HTTP/1.1 302 Found\r\nLocation: https://b/g\r\nContent-Length: 3\r\n\r\nxyz",
          "HTTP/1.1 200 OK\r\nContent-Length: 2\r\n\r\nok"});
