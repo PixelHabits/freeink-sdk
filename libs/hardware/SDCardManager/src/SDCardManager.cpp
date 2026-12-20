@@ -562,11 +562,11 @@ bool SDCardManager::recoverWrittenFile(const char* path) {
   const String backup = String(path) + ".bak";
   if (backup.length() != strlen(path) + 4) return false;
   if (!vol().exists(backup.c_str())) return true;
-  if ((vol().exists(path) && !vol().remove(path)) || !vol().rename(backup.c_str(), path)) {
-    if (Serial) Serial.printf("[%lu] [SD] Could not recover saved file: %s\n", millis(), path);
-    return false;
-  }
-  return true;
+  // Beside the file, the backup is the older copy: the replacement took its name before the backup could go, and
+  // reads already take the file. Without the file, the backup is the last complete write.
+  const bool recovered = vol().exists(path) ? vol().remove(backup.c_str()) : vol().rename(backup.c_str(), path);
+  if (!recovered && Serial) Serial.printf("[%lu] [SD] Could not recover saved file: %s\n", millis(), path);
+  return recovered;
 }
 
 bool SDCardManager::replaceFile(const char* tmpPath, const char* path) {
@@ -580,7 +580,10 @@ bool SDCardManager::replaceFile(const char* tmpPath, const char* path) {
     return false;
   }
   if (previous && !vol().remove(backup.c_str())) {
-    recoverWrittenFile(path);
+    // Reported as failed, so the previous file goes back.
+    if (!vol().remove(path) || !vol().rename(backup.c_str(), path)) {
+      if (Serial) Serial.printf("[%lu] [SD] Could not restore previous file: %s\n", millis(), path);
+    }
     return false;
   }
   return true;

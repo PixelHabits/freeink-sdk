@@ -43,7 +43,8 @@ int main() {
     fakeSd::openWriters = 0;  // Reboot releases the interrupted process's handles.
     assert(card.recoverWrittenFile("/state"));
     const auto recovered = card.readFile("/state");
-    assert(recovered == (cut == operations ? "replacement" : "previous"));
+    // The last two steps publish the replacement and then remove the backup: from the first on, it is the file.
+    assert(recovered == (cut >= operations - 1 ? "replacement" : "previous"));
     assert(fakeSd::files.at("/unrelated") == "untouched");
     assert(card.writeFile("/state", "retry"));
     assert(card.readFile("/state") == "retry");
@@ -132,6 +133,23 @@ int main() {
   assert(!exactPath);
   assert(fakeSd::files.at("/state.bak") == "recovered");
   assert(fakeSd::mutation == 0);
+
+  // A cut after the replacement took its name and before the backup went leaves both. Reads take the replacement,
+  // and so does the next write's recovery: a second cut inside that write still leaves the replacement.
+  reset();
+  fakeSd::files["/state"] = "replacement";
+  fakeSd::files["/state.bak"] = "previous";
+  fakeSd::cutAfter = 1;
+  try {
+    card.writeFile("/state", "next");
+    assert(false);
+  } catch (unsigned) {
+  }
+  fakeSd::cutAfter = 0;
+  fakeSd::openWriters = 0;
+  assert(card.recoverWrittenFile("/state"));
+  assert(card.readFile("/state") == "replacement");
+  assert(!fakeSd::files.count("/state.bak"));
 
   std::puts(
       "PASS: interrupted saves at every mutation, short writes, sync/close/rename/remove failures, recovery and retry");
