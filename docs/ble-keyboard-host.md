@@ -25,8 +25,12 @@ build_flags =
   ; Hide anonymous non-HID advertisers from deviceCount()/device() by default.
   ; Set to 1 during bring-up if you want unnamed probe candidates in the list.
   -DFREEINK_BLE_HID_SHOW_UNNAMED_DEVICES=0
-  ; Optional but recommended for BLE 5.x devices that use extended advertising:
+  ; Optional but recommended for BLE 5.x devices that use extended advertising
+  ; (keyboards are then scanned for on 1M and LE Coded, and connected on 1M, 2M or Coded):
   -DCONFIG_BT_NIMBLE_EXT_ADV=1
+  ; A firmware that turns extended advertising on for another use and wants keyboards
+  ; scanned for and connected on 1M alone, as without it:
+  ; -DFREEINK_BLE_HID_1M_ONLY=1
   ; Minimal NimBLE footprint (central-only, 1 connection):
   -DCONFIG_BT_NIMBLE_ROLE_CENTRAL=1
   -DCONFIG_BT_NIMBLE_ROLE_OBSERVER=1

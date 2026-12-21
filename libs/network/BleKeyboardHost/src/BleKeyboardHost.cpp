@@ -669,10 +669,14 @@ bool BleKeyboardHost::begin(const char* hostName) {
   // is OFF (above) so the AUX packet (same address as the primary) isn't dropped.
   scan->setInterval(160);
   scan->setWindow(160);
-#if CONFIG_BT_NIMBLE_EXT_ADV
+#if CONFIG_BT_NIMBLE_EXT_ADV && !FREEINK_BLE_HID_1M_ONLY
   // Some BLE 5.x peripherals advertise on LE Coded. Scan both PHYs so the pairing
   // UI sees the same devices a desktop Bluetooth stack reports.
   scan->setPhy(NimBLEScan::SCAN_ALL);
+#elif CONFIG_BT_NIMBLE_EXT_ADV
+  // FREEINK_BLE_HID_1M_ONLY: an app that builds NimBLE with extended advertising for
+  // another use scans for keyboards and connects to them on 1M alone, as without it.
+  scan->setPhy(NimBLEScan::SCAN_1M);
 #endif
 
   g_client = NimBLEDevice::createClient();
@@ -685,6 +689,9 @@ bool BleKeyboardHost::begin(const char* hostName) {
     return false;
   }
   g_client->setConnectTimeout(kConnectTimeoutMs);
+#if CONFIG_BT_NIMBLE_EXT_ADV && FREEINK_BLE_HID_1M_ONLY
+  g_client->setConnectPhy(BLE_GAP_LE_PHY_1M_MASK);
+#endif
   // Widen the link supervision timeout. The host runs on a single RISC-V core and
   // some operations block it for several seconds (e.g. the reader rebuilding a whole
   // chapter to reach its last page on a backward page turn across a section boundary).
